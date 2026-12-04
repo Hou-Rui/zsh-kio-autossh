@@ -28,6 +28,9 @@ rest=${rest#sftp/}
 local authority=${rest%%/*}
 local rpath=""
 [[ $rest == */* ]] && rpath=${rest#*/}
+# directory names under the authority dir are remote paths relative to the
+# remote root, so the actual remote directory is absolute
+local rdir="/$rpath"
 
 # kio-fuse may percent-encode directory names (e.g. %40 for '@');
 # printf '%b' only understands \0NNN octal escapes, so convert hex to octal
@@ -71,7 +74,7 @@ fi
 [[ -n $sport ]] && s+=(-p "$sport")
 # $SHELL is expanded on the remote side; fall back to the remote home if the
 # directory no longer exists
-[[ -n $rpath ]] && s+=("cd ${(q)rpath} 2>/dev/null || cd; exec \$SHELL -l")
+s+=("cd ${(q)rdir} 2>/dev/null || cd; exec \$SHELL -l")
 
-print -P -u2 -- "%F{cyan}kio-autossh → ${suser:+${suser}@}${shost}${sport:+:$sport}${rpath:+  (${rpath})}%f"
+print -P -u2 -- "%F{cyan}kio-autossh → ${suser:+${suser}@}${shost}${sport:+:$sport}  (${rdir})%f"
 "$s[@]"
