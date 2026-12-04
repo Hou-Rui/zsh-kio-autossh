@@ -1,0 +1,51 @@
+#autoload
+# kio-autossh — ssh into the remote host when cd'ing into a kio-fuse mounted
+# sftp path. Also fires once at init if the shell already starts inside such
+# a path.
+#
+# Usage:
+#   kio-autossh init      register the chpwd hook; fires immediately if
+#                         the shell is already in a kio path
+#   kio-autossh on|off    enable / disable (KIO_AUTOSSH)
+#   kio-autossh status    show current state
+#
+# Manual load (directory added to fpath):
+#   fpath=(~/path/to/kio-autossh $fpath)
+#   autoload -Uz kio-autossh && kio-autossh init
+
+emulate -L zsh
+
+local action=${1:-help}
+
+case $action in
+  init)
+    typeset -g KIO_AUTOSSH=${KIO_AUTOSSH:-1}
+    autoload -Uz add-zsh-hook
+    if (( ! $+chpwd_functions )) || (( ! ${chpwd_functions[(I)_kio_autossh_chpwd]} )); then
+      add-zsh-hook chpwd _kio_autossh_chpwd
+    fi
+    _kio_autossh_chpwd
+    ;;
+  on)
+    typeset -g KIO_AUTOSSH=1
+    print "kio-autossh: on"
+    ;;
+  off)
+    typeset -g KIO_AUTOSSH=0
+    print "kio-autossh: off"
+    ;;
+  status)
+    local st hook
+    if (( ${KIO_AUTOSSH:-0} )); then st="enabled"; else st="disabled"; fi
+    if (( $+chpwd_functions )) && (( ${chpwd_functions[(I)_kio_autossh_chpwd]} )); then
+      hook="registered"
+    else
+      hook="not registered"
+    fi
+    print "kio-autossh: $st, hook: $hook"
+    ;;
+  *)
+    print "usage: kio-autossh {init|on|off|status}"
+    return 2
+    ;;
+esac

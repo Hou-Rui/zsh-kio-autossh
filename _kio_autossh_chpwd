@@ -1,0 +1,77 @@
+#autoload
+# chpwd hook: ssh into the remote host when cd'ing into a kio-fuse mounted
+# sftp path. Registered via add-zsh-hook by kio-autossh init / plugin entry.
+
+emulate -L zsh
+
+(( $KIO_AUTOSSH ))   || return 0
+[[ -o interactive ]] || return 0
+[[ -t 0 ]]           || return 0
+
+local MATCH
+
+# kio-fuse mountpoint naming differs between versions (kio-fuse.X / kio-fuse-X)
+[[ $PWD =~ "^/run/user/$UID/kio-fuse[.-][^/]+/" ]] || return 0
+local rest=${PWD#$MATCH}
+
+# guard against same-named regular directories
+if (( $+commands[findmnt] )); then
+  local fs
+  fs=$(findmnt -n -o FSTYPE --target "$PWD" 2>/dev/null)
+  [[ $fs == *kio-fuse* ]] || return 0
+fi
+
+# remainder is [<scheme>/]<user@host[:port]>/<remote path>; older kio-fuse
+# versions put a scheme directory (e.g. "sftp") right under the mountpoint
+rest=${rest#sftp/}
+[[ -n $rest ]] || return 0
+local authority=${rest%%/*}
+local rpath=""
+[[ $rest == */* ]] && rpath=${rest#*/}
+
+# kio-fuse may percent-encode directory names (e.g. %40 for '@');
+# printf '%b' only understands \0NNN octal escapes, so convert hex to octal
+if [[ $authority == *%[0-9a-fA-F][0-9a-fA-F]* ]]; then
+  local s=$authority out="" hex
+  while [[ $s == *%[0-9a-fA-F][0-9a-fA-F]* ]]; do
+    out+=${s%%\%*}
+    s=${s#*%}
+    hex=${s[1,2]}
+    s=${s:2}
+    out+=$(printf '%b' "\\0$(printf '%o' $(( 16#$hex )))")
+  done
+  out+=$s
+  authority=$out
+fi
+
+local suser="" shost="" sport="" hostport=$authority
+if [[ $hostport == *@* ]]; then
+  suser=${hostport%%@*}
+  hostport=${hostport#*@}
+fi
+if [[ $hostport == \[*\]:* ]]; then
+  shost=${hostport#[}
+  shost=${shost%%]*}
+  sport=${hostport#*]:}
+elif [[ $hostport == *:* ]]; then
+  shost=${hostport%:*}
+  sport=${hostport##*:}
+else
+  shost=$hostport
+fi
+[[ -n $shost ]] || return 0
+
+# run ssh as a child process: on exit the shell keeps its original cwd
+local -a s=(ssh -t)
+if [[ -n $suser ]]; then
+  s+=("${suser}@${shost}")
+else
+  s+=("$shost")
+fi
+[[ -n $sport ]] && s+=(-p "$sport")
+# $SHELL is expanded on the remote side; fall back to the remote home if the
+# directory no longer exists
+[[ -n $rpath ]] && s+=("cd ${(q)rpath} 2>/dev/null || cd; exec \$SHELL -l")
+
+print -P -u2 -- "%F{cyan}kio-autossh → ${suser:+${suser}@}${shost}${sport:+:$sport}${rpath:+  (${rpath})}%f"
+"$s[@]"
